@@ -4,7 +4,7 @@ import type { Register } from 'claude-code'
 import type { ColorMode } from '../types'
 import { keyOf, splitReply, svgSize, TEXT_PX } from './lib'
 import { draw, RENDERERS } from './registry'
-import { type Platform, downloadsDir, findBrowser, isOsDark, launch, openArgv, revealArgv, screenshotArgv } from './host'
+import { type Platform, downloadsDir, findBrowser, isOsDark, openFile, revealFile, screenshotArgv } from './host'
 import { ICON_PX, type Icon, iconSvg } from './icons'
 import { SHOT_PAD, shotHtml, viewerHtml } from './viewer'
 
@@ -179,7 +179,7 @@ export const register: Register = on => {
               const dir = `${(info.scratchpadDir ?? `${info.configRoot ?? $.plugin.root}/rich-replies`).replace(/\\/g, '/')}/drawings`
               const file = `${dir}/${name}.html`
               await $.fs.write(file, viewerHtml(drawn.svg, noun, colorMode))
-              await launch($, openArgv(platform, file))
+              await openFile($, platform, file)
               await mark('open', 'ok')
             } else {
               const downloads = await downloadsDir($, platform)
@@ -187,7 +187,7 @@ export const register: Register = on => {
               const scratch = `${(info.scratchpadDir ?? `${info.configRoot ?? $.plugin.root}/rich-replies`).replace(/\\/g, '/')}/drawings`
               const file = (await savePng(dir, scratch, platform)) ?? `${dir}/${name}.svg`
               if (file.endsWith('.svg')) await $.fs.write(file, drawn.svg)
-              await launch($, revealArgv(platform, file))
+              await revealFile($, platform, file)
               await mark('save', 'ok')
             }
           } catch (err) {

@@ -17,7 +17,7 @@ selectable and links are clickable. The terminal is left alone.
 - **Other drawings:** ```` ```svg ```` fences, drawn as written, with theme classes for colours.
 
 A system-prompt section tells Claude these formats exist, only where a non-terminal surface is attached.
-No external tools are needed: MathJax and Graphviz are bundled in `hooks/vendor/`.
+Drawing needs no external tools: MathJax and Graphviz are bundled in `hooks/vendor/`.
 
 Hover a drawing for three icons: **Open** (a zoomable view in your browser), **Save PNG** (a 2× PNG in Downloads, drawn by headless Edge or Chrome; the SVG where neither is installed) and **Copy source** (its fence, ready to paste and edit).
 
@@ -36,6 +36,21 @@ In any Claude Code session (terminal, desktop app or VS Code):
 
 or from a shell: `claude plugin install rich-replies --marketplace strange-mode/rich-replies`.
 It installs at user scope and loads in every session. Restart Claude after installing or updating.
+
+## What it runs and writes
+
+The mod makes no network requests of its own and collects nothing. Drawing happens inside Claude Code.
+It starts other programs and writes files only when you press one of a drawing's icons:
+
+| Icon | Runs | Writes |
+| --- | --- | --- |
+| **Open** | Your default browser (through `explorer.exe`, `open`, `wslview` or `xdg-open`) | An HTML page in the session's scratchpad folder |
+| **Save PNG** | Edge, Chrome or Chromium, headless, with a throwaway profile; then your file manager, to show the file. On Windows, PowerShell finds the Downloads folder and starts Explorer, and `reg query` reads whether Windows is in dark mode. On macOS `defaults read` does that, and `sh` finds Downloads there and on Linux | A PNG in Downloads, or the SVG if no browser is found; a page and the browser profile in the scratchpad |
+| **Copy source** | Nothing | The clipboard |
+
+Every command is in `hooks/host.ts`, in plain text. A drawing's markup is never trusted in the browser:
+Open strips scripts and non-SVG elements and sets a content security policy that blocks other scripts
+and all network loads, and Save renders it as an image. An SVG saved as the fallback is kept as written.
 
 ## Develop
 

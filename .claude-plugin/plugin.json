@@ -1,6 +1,6 @@
 {
   "name": "rich-replies",
-  "version": "0.6.2",
+  "version": "0.6.3",
   "description": "Draws maths, Graphviz and Mermaid diagrams, charts, function plots and SVG in Claude's replies, in the desktop app and VS Code, with open, save-as-PNG and copy on hover",
   "types": "./types/index.d.ts",
   "author": {

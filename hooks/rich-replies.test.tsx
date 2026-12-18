@@ -11,7 +11,7 @@ import { SAMPLES } from './samples'
 import { renderSequence } from './sequence'
 import { revealArgv } from './host'
 import { ICON_PX } from './icons'
-import { viewerHtml } from './viewer'
+import { shotHtml, viewerHtml } from './viewer'
 
 const REPLY = [
   'The Gaussian integral:',
@@ -362,6 +362,7 @@ const EDGE = 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe'
 const ok = (stdout = '') => ({ value: { exitCode: 0, stdout, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } as never })
 const pressUnder = async (...[$, on, label, hasBrowser = true]: [...Parameters<TestBody>, string, boolean?]) => {
   const ran: string[][] = []
+  const envs: (Record<string, string> | undefined)[] = []
   const written: Record<string, string> = {}
   const files = new Set<string>(hasBrowser ? [EDGE] : [])
   const norm = (p: string) => p.replace(/\\/g, '/')
@@ -383,6 +384,7 @@ const pressUnder = async (...[$, on, label, hasBrowser = true]: [...Parameters<T
   })
   on('process.run', (_, e) => {
     ran.push([...e.argv])
+    envs.push(e.init?.env)
     const shot = e.argv.find(a => a.startsWith('--screenshot='))
     if (shot) {
       files.add(norm(shot.slice('--screenshot='.length)))
@@ -395,20 +397,21 @@ const pressUnder = async (...[$, on, label, hasBrowser = true]: [...Parameters<T
   await ui.press({ key: button!.key! })
   const labels = (await ui.findAll({ type: 'Button' })).map(b => b.text)
   await ui.unmount()
-  return { ran, written, labels }
+  return { ran, envs, written, labels }
 }
 
 test('Open writes the viewer page and opens it in the default browser', async ($, on) => {
   const { ran, written, labels } = await pressUnder($, on, 'Open')
   const [file] = Object.keys(written)
   expect(file).toMatch(/^C:\/scratch\/drawings\/diagram-[a-z0-9]+\.html$/)
-  expect(written[file!]).toContain('<div id="stage"><svg')
+  expect(written[file!]).toContain('const source = "\\u003csvg')
   expect(ran).toEqual([['explorer.exe', file!.replace(/\//g, '\\')]])
   expect(labels).toEqual(['Open', 'Save PNG', 'Copy source'])
 })
 
 test('Save PNG screenshots the drawing in headless Edge into Downloads', async ($, on) => {
-  const { ran, written, labels } = await pressUnder($, on, 'Save PNG')
+  const { ran, envs, written, labels } = await pressUnder($, on, 'Save PNG')
+  expect(envs.at(-1)?.RICH_REPLIES_FILE).toMatch(/^C:\\Users\\pat\\Downloads\\diagram-[a-z0-9]+\.png$/)
   expect(Object.keys(written)).toEqual([expect.stringMatching(/^C:\/scratch\/drawings\/diagram-[a-z0-9]+\.shot\.html$/) as never])
   expect(Object.keys(written).some(f => f.endsWith('.svg'))).toBe(false)
   const shot = ran.find(argv => argv[0]!.endsWith('msedge.exe'))!
@@ -429,19 +432,28 @@ test('Save falls back to the SVG where no browser is found', async ($, on) => {
   expect(labels).toEqual(['Open', 'Save PNG', 'Copy source'])
 })
 
-test('PowerShell scripts go encoded, so paths need no shell quoting', () => {
-  const argv = revealArgv('windows', "C:/Users/o'neil/Downloads/a b.svg")
-  expect(argv.slice(0, 4)).toEqual(['powershell.exe', '-NoProfile', '-NonInteractive', '-EncodedCommand'])
-  const bytes = atob(argv[4]!)
-  let script = ''
-  for (let i = 0; i < bytes.length; i += 2) script += String.fromCharCode(bytes.charCodeAt(i) | (bytes.charCodeAt(i + 1) << 8))
-  expect(script).toBe(`Start-Process explorer.exe -ArgumentList ('/select,"' + 'C:\\Users\\o''neil\\Downloads\\a b.svg' + '"')`)
+test('the reveal script is fixed and readable: the path goes in the environment', () => {
+  const argv = revealArgv('windows', "C:/Users/o'neil/a b.svg")
+  expect(argv).toEqual(revealArgv('windows', 'C:/other.svg'))
+  expect(argv.join(' ')).not.toContain('Encoded')
+  expect(argv.join(' ')).toContain('$env:RICH_REPLIES_FILE')
+})
+
+test('pages for the browser carry the drawing as data, under a strict policy', () => {
+  const evil = '<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg></script><script>alert(2)</script>'
+  for (const html of [viewerHtml(evil, 'x', 'auto'), shotHtml(evil, 'auto')]) {
+    expect(html).not.toContain('<script>')
+    expect(html).not.toContain('alert(1)</script>')
+    expect(html).toContain("default-src 'none'")
+  }
+  const nonces = [1, 2].map(() => /nonce="([^"]+)"/.exec(viewerHtml(evil, 'x', 'auto'))![1])
+  expect(nonces[0] === nonces[1]).toBe(false)
 })
 
 test('the viewer page holds the drawing inline, with zoom controls and theme colours', () => {
   const html = viewerHtml('<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><title>hi</title></svg>', 'Chart <1>', 'auto')
   expect(html).toContain('<title>Chart &lt;1&gt;</title>')
-  expect(html).toContain('<div id="stage"><svg')
+  expect(html).toContain('const source = "\\u003csvg')
   expect(html).toContain('prefers-color-scheme: dark')
   expect(html).toContain('addEventListener(\'wheel\'')
 })

@@ -1,7 +1,11 @@
-// The page Open shows in the desktop's side panel: the drawing inline (so
-// its <title> tooltips work on hover), on the theme's background, with
-// wheel-zoom around the pointer, drag-to-pan, Fit and 1:1. Without scripts
-// it still shows the drawing at its own size.
+// The page Open shows in the default browser: the drawing inline (so its
+// <title> tooltips work on hover), on the theme's background, with wheel-zoom
+// around the pointer, drag-to-pan, Fit and 1:1.
+//
+// A drawing's markup comes from a reply, so it is not trusted here. The page
+// gets it as a string, parses it as XML, drops everything that is not a plain
+// SVG element, and its policy runs no script but this page's own (by a nonce
+// made per page) and loads nothing from the network.
 
 import type { ColorMode } from '../types'
 import { esc } from './svg'
@@ -17,7 +21,13 @@ function colours(mode: ColorMode): string {
 
 const SCRIPT = `
 const stage = document.getElementById('stage'), view = document.getElementById('view')
-const svg = stage.querySelector('svg')
+const zoom = document.getElementById('zoom')
+const doc = new DOMParser().parseFromString(source, 'image/svg+xml')
+for (const el of [...doc.querySelectorAll('*')]) {
+  if (el.namespaceURI !== 'http://www.w3.org/2000/svg' || /^(script|foreignObject)$/i.test(el.localName)) el.remove()
+}
+const svg = document.importNode(doc.documentElement, true)
+stage.append(svg)
 const own = { w: svg.width.baseVal.value || svg.getBoundingClientRect().width, h: svg.height.baseVal.value || svg.getBoundingClientRect().height }
 let s = 1, x = 0, y = 0
 const apply = () => { stage.style.transform = 'translate(' + x + 'px,' + y + 'px) scale(' + s + ')'; zoom.textContent = Math.round(s * 100) + '%' }
@@ -43,9 +53,15 @@ document.body.classList.add('js')
 fit()
 `
 
+const policy = (script: string) =>
+  `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:; ${script}base-uri 'none'; form-action 'none'">`
+
 export function viewerHtml(svg: string, title: string, mode: ColorMode): string {
+  const nonce = crypto.randomUUID()
+  // "<" escaped, so the markup cannot end the script element.
+  const source = JSON.stringify(svg).replace(/</g, '\\u003c')
   return `<!DOCTYPE html>
-<html lang="en"><head><meta charset="utf-8"><title>${esc(title)}</title>
+<html lang="en"><head><meta charset="utf-8">${policy(`script-src 'nonce-${nonce}'; `)}<title>${esc(title)}</title>
 <style>
 ${colours(mode)}
 html,body{margin:0;height:100%;background:var(--bg);color:var(--fg);font:13px system-ui,-apple-system,'Segoe UI',sans-serif}
@@ -63,17 +79,18 @@ html,body{margin:0;height:100%;background:var(--bg);color:var(--fg);font:13px sy
 </style></head>
 <body>
 <div id="bar"><span id="zoom"></span><button id="out" title="Zoom out (-)">−</button><button id="in" title="Zoom in (+)">+</button><button id="fit" title="Fit (0)">Fit</button><button id="one">1:1</button></div>
-<div id="view"><div id="stage">${svg}</div></div>
-<script>${SCRIPT}</script>
+<div id="view"><div id="stage"></div></div>
+<script nonce="${nonce}">const source = ${source}${SCRIPT}</script>
 </body></html>
 `
 }
 
 // The page Save screenshots: the drawing alone on the theme's background,
-// padded so labels at the edge are not cut.
+// padded so labels at the edge are not cut. It is an <img>, as in the reply,
+// so nothing in it can run or load.
 export const SHOT_PAD = 16
 export function shotHtml(svg: string, mode: ColorMode): string {
-  return `<!DOCTYPE html><html><head><meta charset="utf-8"><style>${colours(mode)}
-html,body{margin:0;background:var(--bg)}body{padding:${SHOT_PAD}px;display:inline-block}svg{display:block}</style></head><body>${svg}</body></html>
+  return `<!DOCTYPE html><html><head><meta charset="utf-8">${policy('')}<style>${colours(mode)}
+html,body{margin:0;background:var(--bg)}body{padding:${SHOT_PAD}px;display:inline-block}img{display:block}</style></head><body><img alt="" src="data:image/svg+xml,${encodeURIComponent(svg)}"></body></html>
 `
 }

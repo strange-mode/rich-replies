@@ -9,29 +9,7 @@ export type Platform = 'macos' | 'windows' | 'wsl' | 'linux' | 'unknown'
 
 const win = (path: string) => path.replace(/\//g, '\\')
 
-const B64 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/'
-function base64(bytes: number[]): string {
-  let out = ''
-  for (let i = 0; i < bytes.length; i += 3) {
-    const [a, b, c] = [bytes[i]!, bytes[i + 1], bytes[i + 2]]
-    const n = (a << 16) | ((b ?? 0) << 8) | (c ?? 0)
-    out += B64[(n >> 18) & 63]! + B64[(n >> 12) & 63]! + (b === undefined ? '=' : B64[(n >> 6) & 63]!) + (c === undefined ? '=' : B64[n & 63]!)
-  }
-  return out
-}
-
-// A PowerShell argv that runs `script` as -EncodedCommand (UTF-16LE, base64),
-// so no quoting stands between it and PowerShell.
-export function powershell(script: string): string[] {
-  const bytes: number[] = []
-  for (let i = 0; i < script.length; i++) {
-    const code = script.charCodeAt(i)
-    bytes.push(code & 255, code >> 8)
-  }
-  return ['powershell.exe', '-NoProfile', '-NonInteractive', '-EncodedCommand', base64(bytes)]
-}
-
-const psString = (text: string) => `'${text.replace(/'/g, "''")}'`
+const powershell = (script: string) => ['powershell.exe', '-NoProfile', '-NonInteractive', '-Command', script]
 
 // The argv that opens a file with its default app.
 export function openArgv(platform: Platform, file: string): string[] {
@@ -43,8 +21,10 @@ export function openArgv(platform: Platform, file: string): string[] {
 
 // The argv that shows a file selected in the file manager. On Windows the
 // "/select," argument goes through PowerShell: passed straight, nothing showed.
+// The script is fixed and reads the path from $env:RICH_REPLIES_FILE, so no
+// path is ever parsed as PowerShell. [char]34 is a double quote.
 export function revealArgv(platform: Platform, file: string): string[] {
-  if (platform === 'windows') return powershell(`Start-Process explorer.exe -ArgumentList ('/select,"' + ${psString(win(file))} + '"')`)
+  if (platform === 'windows') return powershell(`Start-Process explorer.exe -ArgumentList ('/select,' + [char]34 + $env:RICH_REPLIES_FILE + [char]34)`)
   if (platform === 'macos') return ['open', '-R', file]
   return ['xdg-open', file.replace(/\/[^/]*$/, '')]
 }
@@ -67,9 +47,13 @@ export async function downloadsDir($: EngineInterface, platform: Platform): Prom
   return downloads
 }
 
-// Runs argv, ignoring exit codes: explorer.exe exits 1 when it worked.
-export async function launch($: EngineInterface, argv: string[]): Promise<void> {
-  await $.process.run(argv, { timeoutMs: 10_000 })
+// Both ignore exit codes: explorer.exe exits 1 when it worked.
+export async function openFile($: EngineInterface, platform: Platform, file: string): Promise<void> {
+  await $.process.run(openArgv(platform, file), { timeoutMs: 10_000 })
+}
+export async function revealFile($: EngineInterface, platform: Platform, file: string): Promise<void> {
+  const env = { RICH_REPLIES_FILE: platform === 'windows' ? win(file) : file }
+  await $.process.run(revealArgv(platform, file), { timeoutMs: 10_000, env })
 }
 
 // Chromium browsers that can screenshot a page headless, by platform.
@@ -108,14 +92,14 @@ export async function findBrowser($: EngineInterface, platform: Platform): Promi
 export async function isOsDark($: EngineInterface, platform: Platform): Promise<boolean> {
   const argv =
     platform === 'windows'
-      ? powershell(`Get-ItemPropertyValue 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize' AppsUseLightTheme`)
+      ? ['reg.exe', 'query', 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize', '/v', 'AppsUseLightTheme']
       : platform === 'macos'
         ? ['defaults', 'read', '-g', 'AppleInterfaceStyle']
         : undefined
   if (!argv) return false
   try {
     const { exitCode, stdout } = await $.process.run(argv, { timeoutMs: 10_000 })
-    return platform === 'windows' ? exitCode === 0 && stdout.trim() === '0' : exitCode === 0 && /dark/i.test(stdout)
+    return platform === 'windows' ? exitCode === 0 && /\b0x0\b/.test(stdout) : exitCode === 0 && /dark/i.test(stdout)
   } catch {
     return false
   }
