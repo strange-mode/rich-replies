@@ -1,0 +1,13 @@
+{
+  "name": "rich-replies",
+  "version": "0.6.2",
+  "description": "Draws maths, Graphviz and Mermaid diagrams, charts, function plots and SVG in Claude's replies, in the desktop app and VS Code, with open, save-as-PNG and copy on hover",
+  "types": "./types/index.d.ts",
+  "author": {
+    "name": "strange-mode",
+    "url": "https://github.com/strange-mode"
+  },
+  "homepage": "https://github.com/strange-mode/rich-replies",
+  "repository": "https://github.com/strange-mode/rich-replies",
+  "license": "MIT"
+}

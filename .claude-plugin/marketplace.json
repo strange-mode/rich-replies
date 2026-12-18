@@ -1,0 +1,14 @@
+{
+  "name": "rich-replies",
+  "description": "Rich replies for Claude Code: maths, diagrams, charts and plots drawn inline in the desktop app and VS Code",
+  "owner": {
+    "name": "strange-mode",
+    "url": "https://github.com/strange-mode"
+  },
+  "plugins": [
+    {
+      "name": "rich-replies",
+      "source": "./"
+    }
+  ]
+}
