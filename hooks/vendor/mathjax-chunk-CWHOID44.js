@@ -475,7 +475,7 @@ var require_Entities = __commonJS({
       loadMissingEntities: true
     };
     exports.entities = {
-      ApplyFunction: "⁡",
+      ApplyFunction: "\u2061",
       Backslash: "∖",
       Because: "∵",
       Breve: "˘",
@@ -528,8 +528,8 @@ var require_Entities = __commonJS({
       ImaginaryI: "ⅈ",
       Integral: "∫",
       Intersection: "⋂",
-      InvisibleComma: "⁣",
-      InvisibleTimes: "⁢",
+      InvisibleComma: "\u2063",
+      InvisibleTimes: "\u2062",
       Lambda: "Λ",
       Larr: "↞",
       LeftAngleBracket: "⟨",

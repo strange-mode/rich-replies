@@ -17,6 +17,7 @@ npx esbuild math-entry.js parts/*.js --bundle --splitting --format=esm \
   --platform=neutral --main-fields=module,main --charset=utf8 --legal-comments=eof \
   --chunk-names=mathjax-[name]-[hash] --outdir=outm
 npx esbuild viz-entry.js --bundle --format=esm --platform=neutral --legal-comments=eof --outfile=out/viz.js
+node visible.mjs outm/*.js
 rm -f "$out"/mathjax*.js
 cp outm/math-entry.js "$out/mathjax.js"; cp outm/mathjax-chunk-*.js "$out/"
 cp out/viz.js out/graphviz.wasm "$out/"

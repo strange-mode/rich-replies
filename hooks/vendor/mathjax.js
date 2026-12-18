@@ -5662,7 +5662,7 @@ var require_TextcompMappings = __commonJS({
       "textwon": ["Insert", "₩"],
       "textyen": ["Insert", "¥"],
       "textcircledP": ["Insert", "℗"],
-      "textcompwordmark": ["Insert", "‌"],
+      "textcompwordmark": ["Insert", "\u200c"],
       "textcopyleft": ["Insert", "🄯"],
       "textcopyright": ["Insert", "©"],
       "textregistered": ["Insert", "®"],
