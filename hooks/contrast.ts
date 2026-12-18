@@ -57,9 +57,9 @@ const NAMED: Record<string, string> = Object.fromEntries(
 // transparent, currentColor, url(…) and anything else not one fixed colour.
 export function parseColor(value: string): { rgb: Rgb; alpha: number } | null {
   let v = value.trim().toLowerCase()
-  if (NAMED[v]) v = `#${NAMED[v]}`
+  if (NAMED[v]) v = '#' + NAMED[v]
   let m = /^#([0-9a-f]{3,4})$/.exec(v)
-  if (m) v = `#${[...(m[1] ?? '')].map(c => c + c).join('')}`
+  if (m) v = '#' + [...(m[1] ?? '')].map(c => c + c).join('')
   m = /^#([0-9a-f]{6})([0-9a-f]{2})?$/.exec(v)
   if (m) {
     const n = parseInt(m[1] ?? '0', 16)
@@ -75,7 +75,7 @@ export function parseColor(value: string): { rgb: Rgb; alpha: number } | null {
 
 const rgbOf = (hex: string): Rgb => parseColor(hex)?.rgb ?? [0, 0, 0]
 
-export const toHex = (c: Rgb) => `#${c.map(x => Math.round(x).toString(16).padStart(2, '0')).join('')}`
+export const toHex = (c: Rgb) => '#' + c.map(x => Math.round(x).toString(16).padStart(2, '0')).join('')
 
 const mix = (a: Rgb, b: Rgb, t: number): Rgb => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t]
 
@@ -133,7 +133,8 @@ function backdropOf(tag: string): ((s: Shade) => Rgb) | null {
     if (alphaOf(1) < 0.05) return null
     return s => mix(rgbOf(PAGE[s]), rgbOf(THEME[s][`s${series}`] ?? PAGE[s]), alphaOf(1))
   }
-  if (!fill || fill === SENTINEL.nodeFill) return null
+  // The line colour as a fill is a table's hairline rule, not a background.
+  if (!fill || fill === SENTINEL.nodeFill || fill === SENTINEL.nodeLine) return null
   const c = parseColor(fill)
   if (!c || alphaOf(c.alpha) < 0.05) return null
   return s => mix(rgbOf(PAGE[s]), c.rgb, alphaOf(c.alpha))

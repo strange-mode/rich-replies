@@ -16,6 +16,10 @@ const before = patched.length
 patched = patched.replace('var instance=await WebAssembly.instantiate(binary,imports);return instance',
   'var instance={instance:await WebAssembly.instantiate(Module["wasmModule"],imports)};return instance')
 patched = patched.replace('return getBinarySync(binaryFile)', 'return null')
+// The loader for files by URL is never used here: leave no network call behind.
+const fetches = /var response=await fetch\(url,\{credentials:"same-origin"\}\);if\(response\.ok\)return response\.arrayBuffer\(\);throw new Error\([^;}]*\)/
+patched = patched.replace(fetches, 'throw new Error("no file loading: "+url)')
+if (patched.includes('fetch(')) throw new Error('fetch patch missed')
 if (patched.length === before) throw new Error('instantiate patch missed')
 fs.writeFileSync('node_modules/@viz-js/viz/lib/backend.patched.js', patched)
 console.log('wasm bytes', o.length, 'magic', Buffer.from(o.slice(0,4)).toString('hex'), 'js', patched.length)

@@ -1,13 +1,12 @@
-// Opening and revealing files on the machine Claude Code runs on. A plugin's
+// Every command the mod can run, as an argument list, by platform: register.tsx
+// runs them when a drawing's icon is pressed. A plugin's
 // SendUserFile call never returned on the desktop (0.4.0), so Open hands the
 // viewer page to the OS's default browser, and Save writes to the Downloads
 // folder the OS names and shows the file selected in the file manager.
 
-import type { EngineInterface } from 'claude-code'
-
 export type Platform = 'macos' | 'windows' | 'wsl' | 'linux' | 'unknown'
 
-const win = (path: string) => path.replace(/\//g, '\\')
+export const win = (path: string) => path.replace(/\//g, '\\')
 
 const powershell = (script: string) => ['powershell.exe', '-NoProfile', '-NonInteractive', '-Command', script]
 
@@ -36,28 +35,8 @@ export function downloadsArgv(platform: Platform): string[] {
   return ['sh', '-c', 'printf "%s/Downloads" "$HOME"']
 }
 
-let downloads: string | undefined
-
-// The Downloads folder, asked once per load; undefined when the OS says nothing.
-export async function downloadsDir($: EngineInterface, platform: Platform): Promise<string | undefined> {
-  if (downloads) return downloads
-  const { exitCode, stdout } = await $.process.run(downloadsArgv(platform), { timeoutMs: 10_000 })
-  const dir = stdout.trim().replace(/\\/g, '/')
-  if (exitCode === 0 && dir) downloads = dir
-  return downloads
-}
-
-// Both ignore exit codes: explorer.exe exits 1 when it worked.
-export async function openFile($: EngineInterface, platform: Platform, file: string): Promise<void> {
-  await $.process.run(openArgv(platform, file), { timeoutMs: 10_000 })
-}
-export async function revealFile($: EngineInterface, platform: Platform, file: string): Promise<void> {
-  const env = { RICH_REPLIES_FILE: platform === 'windows' ? win(file) : file }
-  await $.process.run(revealArgv(platform, file), { timeoutMs: 10_000, env })
-}
-
 // Chromium browsers that can screenshot a page headless, by platform.
-const BROWSERS: Partial<Record<Platform, string[]>> = {
+export const BROWSERS: Partial<Record<Platform, string[]>> = {
   windows: [
     'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe',
     'C:/Program Files/Microsoft/Edge/Application/msedge.exe',
@@ -72,37 +51,11 @@ const BROWSERS: Partial<Record<Platform, string[]>> = {
   linux: ['/usr/bin/google-chrome', '/usr/bin/chromium', '/usr/bin/chromium-browser', '/usr/bin/microsoft-edge', '/snap/bin/chromium'],
 }
 
-let browser: string | null | undefined
-
-// A headless-capable browser on this machine, looked for once per load.
-export async function findBrowser($: EngineInterface, platform: Platform): Promise<string | undefined> {
-  if (browser !== undefined) return browser ?? undefined
-  browser = null
-  for (const path of BROWSERS[platform] ?? []) {
-    try {
-      await $.fs.stat(path)
-      browser = path
-      break
-    } catch {}
-  }
-  return browser ?? undefined
-}
-
-// Whether the OS is in dark mode; light where it cannot say.
-export async function isOsDark($: EngineInterface, platform: Platform): Promise<boolean> {
-  const argv =
-    platform === 'windows'
-      ? ['reg.exe', 'query', 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize', '/v', 'AppsUseLightTheme']
-      : platform === 'macos'
-        ? ['defaults', 'read', '-g', 'AppleInterfaceStyle']
-        : undefined
-  if (!argv) return false
-  try {
-    const { exitCode, stdout } = await $.process.run(argv, { timeoutMs: 10_000 })
-    return platform === 'windows' ? exitCode === 0 && /\b0x0\b/.test(stdout) : exitCode === 0 && /dark/i.test(stdout)
-  } catch {
-    return false
-  }
+// The argv that says whether the OS is in dark mode, where one can.
+export function darkModeArgv(platform: Platform): string[] | undefined {
+  if (platform === 'windows') return ['reg.exe', 'query', 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize', '/v', 'AppsUseLightTheme']
+  if (platform === 'macos') return ['defaults', 'read', '-g', 'AppleInterfaceStyle']
+  return undefined
 }
 
 // The argv that screenshots `page` (a local HTML file) to `png` at 2x.

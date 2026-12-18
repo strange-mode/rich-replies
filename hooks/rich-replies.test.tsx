@@ -11,6 +11,7 @@ import { SAMPLES } from './samples'
 import { renderSequence } from './sequence'
 import { revealArgv } from './host'
 import { ICON_PX } from './icons'
+import { texToSvg } from './vendor/mathjax.js'
 import { shotHtml, viewerHtml } from './viewer'
 
 const REPLY = [
@@ -360,7 +361,7 @@ test('each drawing has Open, Save PNG and Copy source', async $ => {
 
 const EDGE = 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe'
 const ok = (stdout = '') => ({ value: { exitCode: 0, stdout, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } as never })
-const pressUnder = async (...[$, on, label, hasBrowser = true]: [...Parameters<TestBody>, string, boolean?]) => {
+const pressUnder = async (...[$, on, label, hasBrowser = true, sizes = []]: [...Parameters<TestBody>, string, boolean?, number[]?]) => {
   const ran: string[][] = []
   const envs: (Record<string, string> | undefined)[] = []
   const written: Record<string, string> = {}
@@ -373,6 +374,7 @@ const pressUnder = async (...[$, on, label, hasBrowser = true]: [...Parameters<T
   })
   on('clock.sleep', () => ({ value: undefined }))
   const late = new Map<string, number>()
+  const shots = new Map<string, { size: number; mtimeMs: number }>() // sizes: each shot's, in order
   on('fs.stat', (_, e) => {
     const path = norm(e.path)
     // A screenshot lands a beat after the browser exits, as Edge's does.
@@ -380,7 +382,7 @@ const pressUnder = async (...[$, on, label, hasBrowser = true]: [...Parameters<T
       late.set(path, late.get(path)! - 1)
       return { deny: 'ENOENT' }
     }
-    return files.has(path) ? { value: { size: 1 } as never } : { deny: 'ENOENT' }
+    return files.has(path) ? { value: { size: 1, mtimeMs: 1, ...shots.get(path) } as never } : { deny: 'ENOENT' }
   })
   on('process.run', (_, e) => {
     ran.push([...e.argv])
@@ -388,6 +390,7 @@ const pressUnder = async (...[$, on, label, hasBrowser = true]: [...Parameters<T
     const shot = e.argv.find(a => a.startsWith('--screenshot='))
     if (shot) {
       files.add(norm(shot.slice('--screenshot='.length)))
+      shots.set(norm(shot.slice('--screenshot='.length)), { size: sizes.shift() ?? 9, mtimeMs: ran.length })
       late.set(norm(shot.slice('--screenshot='.length)), 2)
     }
     return e.argv[0] === 'powershell.exe' && ran.length === 1 ? ok('C:\\Users\\pat\\Downloads\r\n') : ok()
@@ -423,6 +426,14 @@ test('Save PNG screenshots the drawing in headless Edge into Downloads', async (
   expect(labels).toEqual(['Open', 'Save PNG', 'Copy source'])
 })
 
+test('Save PNG shoots again when two shots differ', async ($, on) => {
+  const { ran } = await pressUnder($, on, 'Save PNG', true, [5, 9, 9, 9])
+  const shots = ran.filter(argv => argv[0]!.endsWith('msedge.exe'))
+  expect(shots.length).toBe(4)
+  expect(shots.filter(argv => argv.some(a => a.startsWith('--screenshot=C:\\Users\\pat\\Downloads'))).length).toBe(2)
+  expect(ran.at(-1)![0]).toBe('powershell.exe')
+})
+
 test('Save falls back to the SVG where no browser is found', async ($, on) => {
   const { ran, written, labels } = await pressUnder($, on, 'Save PNG', false)
   const svg = Object.keys(written).find(f => f.endsWith('.svg'))
@@ -456,4 +467,23 @@ test('the viewer page holds the drawing inline, with zoom controls and theme col
   expect(html).toContain('const source = "\\u003csvg')
   expect(html).toContain('prefers-color-scheme: dark')
   expect(html).toContain('addEventListener(\'wheel\'')
+})
+
+test('UML and schema text keeps the theme colour: a divider is not a background', async ($, on) => {
+  on('state.get', (_, e) => ({ value: { value: e.key === 'size' ? 0 : 'light', version: 1 } }))
+  for (const src of ['classDiagram\n  class A {\n    +int id\n    +Run() void\n  }', 'erDiagram\n  A {\n    int id PK\n    string name\n  }']) {
+    const ui = await $.ui.mount({ ...message('```mermaid\n' + src + '\n```'), surface: 'desktop' })
+    const [drawing] = (await drawings(ui)) as unknown as { props: { source: string } }[]
+    expect(drawing!.props.source).toContain('<text')
+    expect(drawing!.props.source).not.toContain('class="rr')
+    await ui.unmount()
+  }
+})
+
+test('physics commands draw, and leave standard ones alone', () => {
+  const plain = (tex: string) => texToSvg(tex).replace(/MJX-\d+-/g, '')
+  const before = plain('6 \\div 2')
+  expect(texToSvg('\\pdv{u}{t} + \\qty(\\frac12)')).not.toContain('fill="red"')
+  expect(plain('6 \\div 2')).toBe(before)
+  expect(texToSvg('\\nosuch{x}')).toContain('fill="red"')
 })

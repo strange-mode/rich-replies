@@ -1,11 +1,12 @@
 import { atom, read, update } from 'claude-code'
-import type { Register } from 'claude-code'
+import type { EngineInterface, Register, RenderSurface } from 'claude-code'
 
 import type { ColorMode } from '../types'
 import { keyOf, splitReply, svgSize, TEXT_PX } from './lib'
 import { draw, RENDERERS } from './registry'
-import { type Platform, downloadsDir, findBrowser, isOsDark, openFile, revealFile, screenshotArgv } from './host'
+import { BROWSERS, darkModeArgv, downloadsArgv, openArgv, type Platform, revealArgv, screenshotArgv, win } from './host'
 import { ICON_PX, type Icon, iconSvg } from './icons'
+import { makeViz, type Viz } from './vendor/viz.js'
 import { SHOT_PAD, shotHtml, viewerHtml } from './viewer'
 
 const COMMAND = 'rich-replies'
@@ -51,6 +52,67 @@ const PROMPT = {
 
 
 const USAGE = `Usage: /${COMMAND} [status | mode auto|light|dark | size <px>|auto]`
+
+// ---- Engine helpers -------------------------------------------------------------
+// Everything that uses $ is in this file, so what the mod can reach reads here.
+
+// Graphviz compiles once per load, on the first diagram.
+let vizP: Promise<Viz> | null = null
+function vizOf($: EngineInterface): Promise<Viz> {
+  vizP ??= $.wasm.compile('./vendor/graphviz.wasm').then(makeViz).catch((err: unknown) => {
+    vizP = null
+    throw err
+  })
+  return vizP
+}
+
+let downloads: string | undefined
+
+// The Downloads folder, asked once per load; undefined when the OS says nothing.
+async function downloadsDir($: EngineInterface, platform: Platform): Promise<string | undefined> {
+  if (downloads) return downloads
+  const { exitCode, stdout } = await $.process.run(downloadsArgv(platform), { timeoutMs: 10_000 })
+  const dir = stdout.trim().replace(/\\/g, '/')
+  if (exitCode === 0 && dir) downloads = dir
+  return downloads
+}
+
+// Both ignore exit codes: explorer.exe exits 1 when it worked.
+async function openFile($: EngineInterface, platform: Platform, file: string): Promise<void> {
+  await $.process.run(openArgv(platform, file), { timeoutMs: 10_000 })
+}
+async function revealFile($: EngineInterface, platform: Platform, file: string): Promise<void> {
+  const env = { RICH_REPLIES_FILE: platform === 'windows' ? win(file) : file }
+  await $.process.run(revealArgv(platform, file), { timeoutMs: 10_000, env })
+}
+
+let browser: string | null | undefined
+
+// A headless-capable browser on this machine, looked for once per load.
+async function findBrowser($: EngineInterface, platform: Platform): Promise<string | undefined> {
+  if (browser !== undefined) return browser ?? undefined
+  browser = null
+  for (const path of BROWSERS[platform] ?? []) {
+    try {
+      await $.fs.stat(path)
+      browser = path
+      break
+    } catch {}
+  }
+  return browser ?? undefined
+}
+
+// Whether the OS is in dark mode; light where it cannot say.
+async function isOsDark($: EngineInterface, platform: Platform): Promise<boolean> {
+  const argv = darkModeArgv(platform)
+  if (!argv) return false
+  try {
+    const { exitCode, stdout } = await $.process.run(argv, { timeoutMs: 10_000 })
+    return exitCode === 0 && (platform === 'windows' ? /\b0x0\b/ : /dark/i).test(stdout)
+  } catch {
+    return false
+  }
+}
 
 export const register: Register = on => {
   on('session.start', async ($, e, next) => {
@@ -114,7 +176,7 @@ export const register: Register = on => {
     const parts = await Promise.all(
       segments.map(async (seg, i) => {
         if (seg.kind === 'md') return <Markdown text={seg.text} />
-        const drawn = await draw($, seg.kind, seg.src, { px: textPx, mode: colorMode })
+        const drawn = await draw(() => vizOf($), seg.kind, seg.src, { px: textPx, mode: colorMode })
         if ('error' in drawn) {
           return (
             <Box flexDirection="column">
@@ -146,28 +208,46 @@ export const register: Register = on => {
           const page = `${scratch}/${name}.shot.html`
           const png = `${dir}/${name}.png`
           await $.fs.write(page, shotHtml(drawn.svg, colorMode))
-          const argv = screenshotArgv(exe, {
-            page,
-            png,
-            width: size.width + 2 * SHOT_PAD,
-            height: size.height + 2 * SHOT_PAD,
-            dark,
-            profile: `${scratch}/browser-profile`,
-          })
-          const run = await $.process.run(argv, { timeoutMs: 30_000 })
-          // Edge's launcher exits before the screenshot lands (0.5.0 saved an SVG
-          // beside it): wait up to 10 s for a PNG that has stopped growing.
-          let last = -1
-          for (let tries = 0; tries < 40; tries++) {
+          // One shot into `file`: its size, or 0 if none came. Edge's launcher exits
+          // before the screenshot lands (0.5.0 saved an SVG beside it): wait up to
+          // 10 s for a new PNG that has stopped growing.
+          const shoot = async (file: string, profile: string): Promise<number> => {
+            const argv = screenshotArgv(exe, {
+              page,
+              png: file,
+              width: size.width + 2 * SHOT_PAD,
+              height: size.height + 2 * SHOT_PAD,
+              dark,
+              profile: `${scratch}/${profile}`,
+            })
+            let before = -1
             try {
-              const { size } = await $.fs.stat(png)
-              if (size > 0 && size === last) return png
-              last = size
+              before = (await $.fs.stat(file)).mtimeMs
             } catch {}
-            await $.clock.sleep(250)
+            const run = await $.process.run(argv, { timeoutMs: 30_000 })
+            let last = -1
+            for (let tries = 0; tries < 40; tries++) {
+              try {
+                const now = await $.fs.stat(file)
+                if (now.mtimeMs !== before && now.size > 0) {
+                  if (now.size === last) return last
+                  last = now.size
+                }
+              } catch {}
+              await $.clock.sleep(250)
+            }
+            $.ui.log(`rich-replies: PNG not written (exit ${run.exitCode}): ${run.stderr.slice(-300)}`)
+            return 0
           }
-          $.ui.log(`rich-replies: PNG not written (exit ${run.exitCode}): ${run.stderr.slice(-300)}`)
-          return undefined
+          // About one headless shot in 200 comes out with its bottom unpainted, and
+          // good ones are identical: take two at once, and again until they agree.
+          for (let round = 0; round < 3; round++) {
+            const [kept, check] = await Promise.all([shoot(png, 'browser-profile'), shoot(`${scratch}/${name}.check.png`, 'browser-profile-2')])
+            if (!kept) return undefined
+            if (!check || kept === check) return png
+          }
+          $.ui.log('rich-replies: the PNG may be incomplete: no two shots agreed')
+          return png
         }
         const send = async (action: 'open' | 'save') => {
           const verb = action === 'open' ? 'Open' : 'Save'
@@ -206,7 +286,7 @@ export const register: Register = on => {
                 {([
                   ['open', () => send('open')],
                   ['save', () => send('save')],
-                  ['copy', async (press: { surface: Parameters<typeof $.ui.copy>[0]['surface'] }) => {
+                  ['copy', async (press: { surface: RenderSurface }) => {
                     await mark('copy', 'busy')
                     const copied = await $.ui.copy({ text: seg.raw, surface: press.surface })
                     if (!copied.isCopied) $.ui.log(`rich-replies: copy failed: ${copied.reason}`)

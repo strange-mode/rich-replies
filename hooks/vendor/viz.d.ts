@@ -17,4 +17,4 @@ export interface Viz {
   /** Throws when the graph does not parse. */
   renderString(src: string, options?: RenderOptions): string
 }
-export function makeViz($: { wasm: { compile: (source: string) => Promise<WebAssembly.Module> } }): Promise<Viz>
+export function makeViz(wasmModule: WebAssembly.Module): Promise<Viz>

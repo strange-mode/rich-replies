@@ -3,8 +3,6 @@
 // caches the result. Adding a format is one renderer here and its fence name
 // in lib.ts.
 
-import type { EngineInterface } from 'claude-code'
-
 import type { ColorMode } from '../types'
 import { renderChart } from './chart'
 import { fixContrast } from './contrast'
@@ -13,11 +11,9 @@ import { mermaidKind, type MermaidKind, mermaidPieToChart, mermaidToDot, mermaid
 import { renderPlot } from './plot'
 import { renderSequence, sequenceCss } from './sequence'
 import { texToSvg } from './vendor/mathjax.js'
-import { makeViz, type Viz } from './vendor/viz.js'
+import type { Viz } from './vendor/viz.js'
 
-// Renderers never see the engine: it traces $ statically and refuses one
-// passed through a table. One that needs Graphviz returns `{ dot }` instead,
-// and draw() lays it out.
+// One that needs Graphviz returns `{ dot }` instead, and draw() lays it out.
 export type Ctx = { px: number; mode: ColorMode }
 
 export type Rendered = {
@@ -40,18 +36,7 @@ type Renderer = {
 
 // ---- Graphviz -----------------------------------------------------------------
 
-// Graphviz compiles once per load, on the first diagram.
-let vizP: Promise<Viz> | null = null
-function vizOf($: EngineInterface): Promise<Viz> {
-  vizP ??= makeViz($).catch((err: unknown) => {
-    vizP = null
-    throw err
-  })
-  return vizP
-}
-
-async function graphviz($: EngineInterface, src: string, ctx: Ctx): Promise<Rendered> {
-  const viz = await vizOf($)
+function graphviz(viz: Viz, src: string, ctx: Ctx): Rendered {
   // render, not renderString: a label Graphviz cannot read is dropped from the
   // drawing with only an error in the list, so any error fails the drawing.
   const result = viz.render(src, { format: 'svg', ...dotAttrs(ctx.px) })
@@ -94,13 +79,14 @@ function remember(key: string, drawn: Drawn): Drawn {
   return drawn
 }
 
-export async function draw($: EngineInterface, kind: Kind, src: string, ctx: Ctx): Promise<Drawn> {
+// `viz` loads Graphviz, and is called only for a drawing that needs it.
+export async function draw(viz: () => Promise<Viz>, kind: Kind, src: string, ctx: Ctx): Promise<Drawn> {
   const key = `${kind}\u0000${ctx.mode}\u0000${ctx.px}\u0000${src}`
   const hit = cache.get(key)
   if (hit) return hit
   try {
     const first = RENDERERS[kind].render(src, ctx)
-    const out = 'dot' in first ? await graphviz($, first.dot, ctx) : first
+    const out = 'dot' in first ? graphviz(await viz(), first.dot, ctx) : first
     // Labels left unreadable on what they sit on get a colour that reads.
     const fix = fixContrast(out.svg, ctx.mode, out.flavour ?? 'svg')
     const svg = withStyle(fix.svg, themeCss(ctx.mode, ctx.px) + (out.css ?? '') + fix.css)

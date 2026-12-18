@@ -15,9 +15,7 @@ async function Module(moduleArg = {}) {
     } catch {
     }
     readAsync = async (url) => {
-      var response = await fetch(url, { credentials: "same-origin" });
-      if (response.ok) return response.arrayBuffer();
-      throw new Error(response.status + " : " + response.url);
+      throw new Error("no file loading: " + url);
     };
   }
   var out = console.log.bind(console);
@@ -2469,8 +2467,7 @@ var Viz = class {
 var viz_default = Viz;
 
 // viz-entry.js
-async function makeViz($) {
-  const wasmModule = await $.wasm.compile("./graphviz.wasm");
+async function makeViz(wasmModule) {
   const m = await backend_patched_default({ wasmModule });
   return new viz_default(m);
 }
